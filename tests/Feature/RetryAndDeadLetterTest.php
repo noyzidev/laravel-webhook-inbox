@@ -23,6 +23,32 @@ class RetryAndDeadLetterTest extends TestCase
         ]);
     }
 
+    public function test_lab_transient_handler_succeeds_on_the_third_attempt(): void
+    {
+        $event = $this->event('lab.transient', 'evt_lab');
+
+        try {
+            (new ProcessWebhookEvent($event->id))->handle();
+            $this->fail('Attempt 1 should throw.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('lab-induced transient failure', $e->getMessage());
+        }
+        $this->assertSame(1, $event->fresh()?->attempts);
+
+        try {
+            (new ProcessWebhookEvent($event->id))->handle();
+            $this->fail('Attempt 2 should throw.');
+        } catch (RuntimeException $e) {
+            $this->assertSame('lab-induced transient failure', $e->getMessage());
+        }
+
+        (new ProcessWebhookEvent($event->id))->handle();
+
+        $event->refresh();
+        $this->assertSame(WebhookEvent::PROCESSED, $event->status);
+        $this->assertSame(3, $event->attempts);
+    }
+
     public function test_job_is_configured_with_a_bounded_retry_policy(): void
     {
         $job = new ProcessWebhookEvent(1);

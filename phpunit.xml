@@ -29,7 +29,9 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
-        <env name="WEBHOOK_ACME_SECRETS" value="test-secret-new,test-secret-old"/>
-        <env name="WEBHOOK_RATE_LIMIT_PER_MINUTE" value="5"/>
+        <env name="WEBHOOK_ACME_SECRETS" force="true" value="test-secret-new,test-secret-old"/>
+        <env name="WEBHOOK_RATE_LIMIT_PER_MINUTE" force="true" value="5"/>
+        <env name="WEBHOOK_BACKOFF_SECONDS" force="true" value="10,60,300,900"/>
+        <env name="WEBHOOK_MAX_ATTEMPTS" force="true" value="5"/>
     </php>
 </phpunit>

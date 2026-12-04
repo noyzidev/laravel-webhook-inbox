@@ -18,6 +18,9 @@ x-app: &app
     QUEUE_CONNECTION: redis
     SESSION_DRIVER: array
     WEBHOOK_ACME_SECRETS: demo-secret
+    WEBHOOK_RATE_LIMIT_PER_MINUTE: ${WEBHOOK_RATE_LIMIT_PER_MINUTE:-120}
+    WEBHOOK_MAX_ATTEMPTS: ${WEBHOOK_MAX_ATTEMPTS:-5}
+    WEBHOOK_BACKOFF_SECONDS: ${WEBHOOK_BACKOFF_SECONDS:-10,60,300,900}
   depends_on:
     mysql:
       condition: service_healthy
@@ -27,13 +30,18 @@ x-app: &app
 services:
   web:
     <<: *app
-    command: sh -c "php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000"
+    # --no-reload is required: without it, Laravel's ServeCommand refuses to pass
+    # DB_CONNECTION / QUEUE_CONNECTION / etc. through to the PHP built-in server
+    # whenever a mounted .env file exists, and the app silently uses the host .env
+    # (sqlite / sync) instead of this compose file.
+    command: sh -c "php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000 --no-reload"
     ports:
       - "8000:8000"
 
   worker:
     <<: *app
-    command: php artisan queue:work redis --tries=5 --sleep=1
+    command: php artisan queue:work redis --sleep=1 --verbose
+    tty: true
     depends_on:
       - web
 

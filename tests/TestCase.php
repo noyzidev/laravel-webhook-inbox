@@ -9,6 +9,19 @@ use Symfony\Component\HttpFoundation\Response;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Pin policy values after boot so a leaked shell env (for example
+        // WEBHOOK_BACKOFF_SECONDS from a Docker Compose demo) cannot change the suite.
+        config([
+            'webhooks.rate_limit_per_minute' => 5,
+            'webhooks.max_attempts' => 5,
+            'webhooks.backoff_seconds' => [10, 60, 300, 900],
+        ]);
+    }
+
     /**
      * POST a signed webhook. Pass overrides to break one thing at a time.
      *

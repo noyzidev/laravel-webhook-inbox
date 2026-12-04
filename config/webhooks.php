@@ -1,6 +1,7 @@
 <?php
 
 use App\Webhooks\Handlers\InvoicePaidHandler;
+use App\Webhooks\Handlers\LabTransientHandler;
 
 /**
  * Webhook sources this inbox accepts.
@@ -17,7 +18,13 @@ return [
 
     // Queue retry policy: number of attempts and backoff in seconds between them.
     'max_attempts' => (int) env('WEBHOOK_MAX_ATTEMPTS', 5),
-    'backoff_seconds' => [10, 60, 300, 900],
+    'backoff_seconds' => array_values(array_map(
+        static fn (string $s): int => (int) $s,
+        array_filter(
+            array_map('trim', explode(',', (string) env('WEBHOOK_BACKOFF_SECONDS', '10,60,300,900'))),
+            static fn (string $s): bool => $s !== ''
+        )
+    )),
 
     'sources' => [
         // A fictional payment provider used by the demo and the tests.
@@ -32,5 +39,7 @@ return [
     // event type => handler class (must implement App\Webhooks\Handlers\WebhookHandler)
     'handlers' => [
         'invoice.paid' => InvoicePaidHandler::class,
+        // Lab-only: fails on the first two attempts, succeeds on the third. Used to demonstrate retries.
+        'lab.transient' => LabTransientHandler::class,
     ],
 ];

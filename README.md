@@ -54,7 +54,7 @@ provider ──POST /api/webhooks/{source}──▶ VerifyWebhookSignature ─�
 
 Event statuses: `received` → `processing` → `processed`, or `dead`.
 
-The only demo handler is `invoice.paid`, which upserts an `invoices` row. Add your own by implementing `WebhookHandler` and registering the event type in `config/webhooks.php`.
+Demo handlers: `invoice.paid` upserts an `invoices` row; `lab.transient` (lab-only) fails twice then succeeds, so you can watch retries. Add your own by implementing `WebhookHandler` and registering the event type in `config/webhooks.php`.
 
 ## Setup
 
@@ -84,7 +84,11 @@ CI runs these three on PHP 8.3 and 8.4 for every push.
 docker compose up --build
 ```
 
-The compose file uses throwaway demo values (secret `demo-secret`). It is a development stack, not a deployment recipe. Then, in another terminal:
+This starts web, a `queue:work redis` worker, MySQL 8.4, and Redis 7. The Compose file uses throwaway demo values (secret `demo-secret`). It is a development stack, not a deployment recipe.
+
+The web command uses `php artisan serve --no-reload`. Without that flag, Laravel does not pass `DB_CONNECTION`, `QUEUE_CONNECTION`, or `CACHE_STORE` through to the PHP built-in server when a `.env` file exists, so a bind-mounted host `.env` (for example sqlite + `sync`) would silently win over the Compose environment.
+
+Then, in another terminal:
 
 ```bash
 BODY='{"id":"evt_1","type":"invoice.paid","data":{"invoice_id":"inv_9","amount_cents":1999,"currency":"usd"}}'
@@ -96,9 +100,11 @@ curl -i -X POST http://localhost:8000/api/webhooks/acme \
   -d "$BODY"
 ```
 
-Send it twice: the first call returns `202 accepted`, the second `200 duplicate`.
+Send it twice: the first call returns `202 accepted`, the second `200 duplicate`. The worker should then mark the event `processed` and insert the invoice. An event type with no handler (try `no.such.event`) goes to `dead` after one attempt; `php artisan webhooks:dead` lists it and `webhooks:replay` re-queues it. To watch retries, POST a `lab.transient` event: it fails twice, is released back to Redis with backoff, and succeeds on the third attempt. Backoff defaults to 10s, 60s, 300s, 900s; you can shorten it for a demo with `WEBHOOK_BACKOFF_SECONDS=1,1,1`.
 
-Without Docker you can do the same with `php artisan serve`, a `WEBHOOK_ACME_SECRETS` value in `.env`, and `QUEUE_CONNECTION=sync` (note: `artisan serve` only passes through variables from `.env`).
+This Docker path (Compose stack, Redis-backed worker, retries, dead-letter, replay, and Redis rate limiting) has been run end-to-end.
+
+Without Docker you can do the same with `php artisan serve`, a `WEBHOOK_ACME_SECRETS` value in `.env`, and `QUEUE_CONNECTION=sync`.
 
 ### Operating it
 
@@ -114,14 +120,14 @@ The PHPUnit suite covers:
 
 - signature: valid, tampered body, wrong secret, rotated (old) secret, missing headers, stale timestamp, unknown source;
 - idempotency: duplicate delivery acknowledged but stored and queued once, same event id from different sources is not a duplicate, end-to-end side effect applied once;
-- retry and dead letter: retry policy values, transient errors propagate for retry, exhausted retries dead-letter, unknown type and malformed payload dead-letter immediately, processed events are never re-applied;
+- retry and dead letter: retry policy values, transient errors propagate for retry, the lab.transient handler succeeds on the third attempt, exhausted retries dead-letter, unknown type and malformed payload dead-letter immediately, processed events are never re-applied;
 - replay and listing commands;
 - rate limiting per source, and unsigned traffic not consuming the budget.
 
 ## Limits and honest notes
 
 - **Store-then-enqueue is not atomic.** If the process dies between the insert and the queue push, the event stays `received` and the provider's retry will be answered `duplicate`. A transactional outbox or a sweeper that re-queues old `received` rows would close that gap; this lab does not include one.
-- Retry timing and the dead-letter step rely on Laravel's queue worker semantics. The test suite exercises the job logic directly and with the `sync` driver; it does not run a real worker against Redis. The Docker Compose stack is for trying it by hand.
+- Retry timing and the dead-letter step rely on Laravel's queue worker semantics. The PHPUnit suite exercises the job logic directly and with the `sync` driver. The Docker Compose stack has also been run end-to-end against a real `queue:work redis` worker (retries, dead-letter, and replay) and a Redis cache store (per-source rate limiting). Default backoff intervals (10s, 60s, 300s, 900s) were not waited out on that worker; the live retry check used `WEBHOOK_BACKOFF_SECONDS=1,1,1`.
 - The rate limit uses the default cache store. With the `database` or `file` store it still works but is slower; use Redis for anything real.
 - Only one signature scheme (`v1`, HMAC-SHA256) is implemented. Real providers differ in header names and formats; adapting `VerifyWebhookSignature` per provider is expected.
 - No authentication UI, metrics, or admin panel. Dead events are managed through Artisan.
