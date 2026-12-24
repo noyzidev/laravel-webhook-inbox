@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ProcessWebhookEvent;
 use App\Models\Invoice;
 use App\Models\WebhookEvent;
+use App\Webhooks\Handlers\InvoicePaidHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -48,6 +49,17 @@ class IdempotencyTest extends TestCase
         $this->assertSame('USD', $invoice->currency);
         $this->assertNotNull($invoice->paid_at);
         $this->assertSame(WebhookEvent::PROCESSED, WebhookEvent::firstOrFail()->status);
+    }
+
+    public function test_applying_the_same_event_again_keeps_the_payment_time(): void
+    {
+        $this->postWebhook($this->invoicePaid())->assertStatus(202);
+        $paidAt = Invoice::firstOrFail()->paid_at;
+
+        $this->travel(1)->hours();
+        app(InvoicePaidHandler::class)->handle(WebhookEvent::firstOrFail());
+
+        $this->assertEquals($paidAt, Invoice::firstOrFail()->paid_at);
     }
 
     public function test_invalid_payload_shape_is_rejected_with_422(): void

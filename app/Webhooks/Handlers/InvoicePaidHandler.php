@@ -25,7 +25,8 @@ class InvoicePaidHandler implements WebhookHandler
             [
                 'amount_cents' => $amount,
                 'currency' => is_string($currency) ? strtoupper($currency) : 'USD',
-                'paid_at' => now(),
+                // When we first received the event, not now(): a replay must not move the payment time.
+                'paid_at' => $event->received_at,
             ],
         );
     }
